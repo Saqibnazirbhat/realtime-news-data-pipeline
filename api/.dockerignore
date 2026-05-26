@@ -1,0 +1,12 @@
+# Keep the build context small and reproducible.
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.coverage
+**/migrations
+*.sqlite3
+.git
+.gitignore
+docs
+README.md
