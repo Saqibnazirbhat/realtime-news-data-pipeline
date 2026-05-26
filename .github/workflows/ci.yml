@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (flake8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - run: pip install flake8
+      - name: Run flake8
+        run: flake8 .
+
+  unit-tests:
+    name: Unit tests (Airflow modules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r airflow/requirements.txt
+      - name: Run pytest with coverage
+        run: >
+          pytest airflow/modules/tests/
+          --cov=airflow/modules
+          --cov-report=term-missing
+          --cov-report=xml
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  integration-tests:
+    name: Integration tests (API + Mongo + Elasticsearch)
+    runs-on: ubuntu-latest
+    # The full-stack suite is slow and resource-heavy, so it is opt-in: run it
+    # on demand from the Actions tab ("Run workflow") rather than gating every
+    # push. Lint + unit tests remain the fast, reliable push/PR gate.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare environment file
+        run: cp .env.example .env
+      - name: Start MongoDB and Elasticsearch
+        run: docker compose up -d --build mongo elasticsearch
+      - name: Initialise MongoDB replica set
+        run: |
+          for _ in $(seq 1 30); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' mongo 2>/dev/null || echo starting)"
+            [ "$status" = "healthy" ] && break
+            sleep 5
+          done
+          docker exec mongo sh /usr/local/bin/init.sh
+      - name: Start API
+        run: docker compose up -d --build api
+      - name: Wait for API and run Django tests
+        run: |
+          sleep 30
+          docker exec api ./manage.py test -k
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

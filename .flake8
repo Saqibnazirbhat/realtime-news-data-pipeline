@@ -1,0 +1,16 @@
+[flake8]
+max-line-length = 100
+exclude =
+    .git,
+    __pycache__,
+    .venv,
+    venv,
+    build,
+    dist,
+    migrations,
+    __init__.py,
+    random_headers_list.py,
+    ./airflow/modules/tests/*,
+    ./api/*
+# E203/W503 conflict with common formatters; ignore them.
+extend-ignore = E203, W503
